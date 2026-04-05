@@ -1,0 +1,9 @@
+.DS_Store
+.DerivedData/
+.module-cache/
+build/
+DerivedData/
+*.xcuserstate
+xcuserdata/
+*.moved-aside
+*.xcscmblueprint
