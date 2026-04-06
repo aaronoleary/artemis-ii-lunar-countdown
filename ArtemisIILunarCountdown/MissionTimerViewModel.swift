@@ -100,11 +100,19 @@ final class MissionTimerViewModel: ObservableObject {
 
     func telemetrySourceText() -> String? {
         guard let telemetry else { return nil }
+        if telemetry.sampleTime == nil {
+            if let title = telemetry.sourceTitle, !title.isEmpty {
+                return "Telemetry fallback: static context from \(title)"
+            }
+            return "Telemetry fallback: static context from NASA public updates"
+        }
         if let title = telemetry.sourceTitle, !title.isEmpty {
-            return "Telemetry context: \(title)"
+            let sampleTimestamp = Self.lastUpdatedFormatter.string(from: telemetry.sampleTime ?? Date())
+            return "Live telemetry: \(title) · sample \(sampleTimestamp)"
         }
         if let sourceURL = telemetry.sourceURL, let url = URL(string: sourceURL) {
-            return "Telemetry context: \(url.lastPathComponent.replacingOccurrences(of: "-", with: " "))"
+            let sampleTimestamp = Self.lastUpdatedFormatter.string(from: telemetry.sampleTime ?? Date())
+            return "Live telemetry: \(url.lastPathComponent.replacingOccurrences(of: "-", with: " ")) · sample \(sampleTimestamp)"
         }
         return nil
     }
@@ -128,7 +136,7 @@ final class MissionTimerViewModel: ObservableObject {
             }
         }
 
-        refreshTicker = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [weak self] _ in
+        refreshTicker = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 await self?.refreshMissionData()
             }
@@ -255,21 +263,48 @@ final class MissionTimerViewModel: ObservableObject {
     }
 
     private func formattedDistanceLine(now: Date, launch: Date) -> String {
-        var components: [String] = []
+        if let telemetry, telemetry.sampleTime == nil {
+            return "Live telemetry unavailable right now"
+        }
 
-        if let earth = telemetry?.distanceFromEarthMiles {
+        var components: [String] = []
+        let currentDistances = liveDistanceValues(now: now)
+
+        if let earth = currentDistances.earth ?? telemetry?.distanceFromEarthMiles {
             components.append("Distance from Earth: \(Self.milesFormatter.string(from: NSNumber(value: earth)) ?? "\(earth)") mi")
         }
 
-        if let moon = telemetry?.distanceFromMoonMiles {
+        if let moon = currentDistances.moon ?? telemetry?.distanceFromMoonMiles {
             components.append("Distance to Moon: \(Self.milesFormatter.string(from: NSNumber(value: moon)) ?? "\(moon)") mi")
         }
 
-        if let speed = approximateSpeedKilometersPerSecond(now: now, launch: launch) {
-            components.append(String(format: "Approx speed: %.1f km/s", speed))
+        if let speed = telemetry?.velocityKilometersPerSecond ?? approximateSpeedKilometersPerSecond(now: now, launch: launch) {
+            let prefix = telemetry?.velocityKilometersPerSecond == nil ? "Approx speed" : "Speed"
+            components.append(String(format: "\(prefix): %.1f km/s", speed))
         }
 
         return components.isEmpty ? missionElapsedText : components.joined(separator: " · ")
+    }
+
+    private func liveDistanceValues(now: Date) -> (earth: Int?, moon: Int?) {
+        guard
+            let telemetry,
+            let sampleTime = telemetry.sampleTime
+        else {
+            return (nil, nil)
+        }
+
+        let elapsed = now.timeIntervalSince(sampleTime)
+        let earth = telemetry.distanceFromEarthMiles.map { base -> Int in
+            let projected = Double(base) + ((telemetry.distanceFromEarthRateMilesPerSecond ?? 0) * elapsed)
+            return max(0, Int(projected.rounded()))
+        }
+        let moon = telemetry.distanceFromMoonMiles.map { base -> Int in
+            let projected = Double(base) + ((telemetry.distanceToMoonRateMilesPerSecond ?? 0) * elapsed)
+            return max(0, Int(projected.rounded()))
+        }
+
+        return (earth, moon)
     }
 
     private func approximateSpeedKilometersPerSecond(now: Date, launch: Date) -> Double? {

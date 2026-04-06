@@ -64,6 +64,10 @@ struct CrewMember: Identifiable, Codable, Hashable {
 struct MissionTelemetry: Codable, Hashable {
     let distanceFromEarthMiles: Int?
     let distanceFromMoonMiles: Int?
+    let distanceFromEarthRateMilesPerSecond: Double?
+    let distanceToMoonRateMilesPerSecond: Double?
+    let velocityKilometersPerSecond: Double?
+    let sampleTime: Date?
     let sourceURL: String?
     let sourceTitle: String?
 }

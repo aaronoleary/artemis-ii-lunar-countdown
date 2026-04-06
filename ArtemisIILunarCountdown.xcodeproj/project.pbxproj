@@ -23,7 +23,7 @@
 		A00000000000000000000014 /* MissionModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MissionModels.swift; sourceTree = "<group>"; };
 		A00000000000000000000015 /* MissionTimerViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MissionTimerViewModel.swift; sourceTree = "<group>"; };
 		A00000000000000000000016 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
-		A00000000000000000000017 /* ArtemisIILunarCountdown-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = ArtemisIILunarCountdown-Info.plist; sourceTree = "<group>"; };
+		A00000000000000000000017 /* ArtemisIILunarCountdown-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "ArtemisIILunarCountdown-Info.plist"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -47,8 +47,6 @@
 		};
 		A00000000000000000000031 /* ArtemisIILunarCountdown */ = {
 			isa = PBXGroup;
-			path = ArtemisIILunarCountdown;
-			sourceTree = "<group>";
 			children = (
 				A00000000000000000000011 /* ArtemisLunarCountdownApp.swift */,
 				A00000000000000000000012 /* CountdownView.swift */,
@@ -58,6 +56,8 @@
 				A00000000000000000000016 /* Assets.xcassets */,
 				A00000000000000000000017 /* ArtemisIILunarCountdown-Info.plist */,
 			);
+			path = ArtemisIILunarCountdown;
+			sourceTree = "<group>";
 		};
 		A00000000000000000000032 /* Products */ = {
 			isa = PBXGroup;
@@ -198,10 +198,10 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = "";
+				DEVELOPMENT_TEAM = 4G5D5YR85M;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = NO;
-				INFOPLIST_FILE = ArtemisIILunarCountdown/ArtemisIILunarCountdown-Info.plist;
+				INFOPLIST_FILE = "ArtemisIILunarCountdown/ArtemisIILunarCountdown-Info.plist";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
@@ -222,10 +222,10 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = "";
+				DEVELOPMENT_TEAM = 4G5D5YR85M;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = NO;
-				INFOPLIST_FILE = ArtemisIILunarCountdown/ArtemisIILunarCountdown-Info.plist;
+				INFOPLIST_FILE = "ArtemisIILunarCountdown/ArtemisIILunarCountdown-Info.plist";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",

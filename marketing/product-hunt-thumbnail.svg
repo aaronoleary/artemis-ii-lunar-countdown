@@ -1,0 +1,99 @@
+<svg width="1270" height="760" viewBox="0 0 1270 760" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1270" y2="760" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#081020"/>
+      <stop offset="0.55" stop-color="#122C63"/>
+      <stop offset="1" stop-color="#050914"/>
+    </linearGradient>
+    <radialGradient id="moon" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(1044 576) rotate(121) scale(117 117)">
+      <stop stop-color="#FFFFFF"/>
+      <stop offset="0.56" stop-color="#D6DDEF"/>
+      <stop offset="1" stop-color="#8D97B4"/>
+    </radialGradient>
+    <linearGradient id="progress" x1="700" y1="329" x2="1120" y2="329" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#5DE2FF"/>
+      <stop offset="0.6" stop-color="#2E7BFF"/>
+      <stop offset="1" stop-color="#FFFFFF"/>
+    </linearGradient>
+    <filter id="blur40" x="-100" y="-100" width="1470" height="960" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="40"/>
+    </filter>
+    <filter id="shadow" x="620" y="60" width="600" height="650" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="10" stdDeviation="20" flood-color="#000000" flood-opacity="0.28"/>
+    </filter>
+  </defs>
+
+  <rect width="1270" height="760" fill="url(#bg)"/>
+  <g filter="url(#blur40)" opacity="0.55">
+    <circle cx="980" cy="600" r="120" fill="#4FD8FF" fill-opacity="0.16"/>
+    <circle cx="180" cy="180" r="120" fill="#2E7BFF" fill-opacity="0.18"/>
+    <circle cx="1060" cy="620" r="60" fill="white" fill-opacity="0.08"/>
+  </g>
+
+  <g fill="white" fill-opacity="0.65">
+    <circle cx="70" cy="670" r="3"/>
+    <circle cx="160" cy="710" r="2"/>
+    <circle cx="240" cy="640" r="2.5"/>
+    <circle cx="350" cy="700" r="3.5"/>
+    <circle cx="470" cy="620" r="2.4"/>
+    <circle cx="590" cy="710" r="2.5"/>
+    <circle cx="780" cy="690" r="3"/>
+    <circle cx="930" cy="700" r="2.2"/>
+    <circle cx="1080" cy="650" r="3.5"/>
+    <circle cx="1180" cy="710" r="2.6"/>
+    <circle cx="150" cy="430" r="2.3"/>
+    <circle cx="320" cy="500" r="3.2"/>
+    <circle cx="980" cy="420" r="2.7"/>
+    <circle cx="1120" cy="390" r="2.1"/>
+    <circle cx="1220" cy="480" r="3"/>
+    <circle cx="70" cy="120" r="2.5"/>
+    <circle cx="230" cy="180" r="2.4"/>
+    <circle cx="430" cy="120" r="3.1"/>
+    <circle cx="1090" cy="170" r="2.4"/>
+  </g>
+
+  <text x="84" y="130" fill="#91E3FF" font-family="SF Pro Display, Helvetica, Arial, sans-serif" font-size="18" font-weight="700" letter-spacing="1.2">LIVE MISSION TIMELINE</text>
+  <text x="80" y="222" fill="white" font-family="SF Pro Display, Helvetica, Arial, sans-serif" font-size="76" font-weight="800">
+    <tspan x="80" dy="0">Artemis II</tspan>
+    <tspan x="80" dy="86">Lunar</tspan>
+    <tspan x="80" dy="86">Countdown</tspan>
+  </text>
+  <text x="84" y="460" fill="rgba(255,255,255,0.78)" font-family="SF Pro Display, Helvetica, Arial, sans-serif" font-size="29" font-weight="500">
+    <tspan x="84" dy="0">A beautiful macOS menu bar app for</tspan>
+    <tspan x="84" dy="38">following Artemis II in real time</tspan>
+  </text>
+
+  <rect x="84" y="610" width="208" height="54" rx="18" fill="#FF612E"/>
+  <text x="116" y="644" fill="white" font-family="SF Pro Display, Helvetica, Arial, sans-serif" font-size="22" font-weight="800">PRODUCT HUNT</text>
+
+  <g filter="url(#shadow)">
+    <rect x="655" y="88" width="530" height="584" rx="34" fill="rgba(255,255,255,0.10)" stroke="rgba(255,255,255,0.10)"/>
+  </g>
+
+  <text x="700" y="128" fill="white" font-family="SF Pro Display, Helvetica, Arial, sans-serif" font-size="26" font-weight="700">Artemis II Lunar Flyby</text>
+  <text x="700" y="164" fill="rgba(255,255,255,0.70)" font-family="SF Pro Display, Helvetica, Arial, sans-serif" font-size="17" font-weight="500">Phase: Outbound to Moon</text>
+  <text x="700" y="255" fill="white" font-family="SF Mono, SFMono-Regular, Menlo, monospace" font-size="42" font-weight="800">00d 14h 21m 08s</text>
+  <text x="702" y="292" fill="rgba(255,255,255,0.72)" font-family="SF Pro Display, Helvetica, Arial, sans-serif" font-size="18" font-weight="500">to Flyby Window Start</text>
+  <text x="702" y="323" fill="#91E3FF" font-family="SF Pro Display, Helvetica, Arial, sans-serif" font-size="15" font-weight="700">MET: 4d 12h 03m</text>
+
+  <circle cx="1045" cy="580" r="55" fill="url(#moon)"/>
+  <ellipse cx="1080" cy="580" rx="46" ry="60" fill="#0A122A" fill-opacity="0.58"/>
+
+  <line x1="736" y1="382" x2="1112" y2="382" stroke="rgba(255,255,255,0.16)" stroke-width="2" stroke-dasharray="6 6"/>
+  <circle cx="736" cy="382" r="14" fill="#2E7BFF"/>
+  <circle cx="1112" cy="382" r="14" fill="white"/>
+  <circle cx="960" cy="382" r="14" fill="#5DE2FF" fill-opacity="0.22"/>
+  <circle cx="960" cy="382" r="4" fill="white"/>
+  <text x="716" y="410" fill="rgba(255,255,255,0.72)" font-family="SF Pro Display, Helvetica, Arial, sans-serif" font-size="12">Earth</text>
+  <text x="1094" y="410" fill="rgba(255,255,255,0.72)" font-family="SF Pro Display, Helvetica, Arial, sans-serif" font-size="12">Moon</text>
+
+  <rect x="700" y="324" width="420" height="10" rx="5" fill="rgba(255,255,255,0.10)"/>
+  <rect x="700" y="324" width="240" height="10" rx="5" fill="url(#progress)"/>
+
+  <text x="702" y="370" fill="rgba(255,255,255,0.80)" font-family="SF Pro Display, Helvetica, Arial, sans-serif" font-size="16" font-weight="500">
+    Distance from Earth: 224,600 mi · Distance to Moon: 38,400 mi
+  </text>
+  <text x="702" y="414" fill="rgba(255,255,255,0.62)" font-family="SF Pro Display, Helvetica, Arial, sans-serif" font-size="15">
+    Closest Approach: Orion passes behind the Moon before heading home
+  </text>
+</svg>

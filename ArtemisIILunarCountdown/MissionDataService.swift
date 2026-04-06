@@ -27,6 +27,8 @@ struct MissionDataService {
     private static let launchUpdateURL = URL(string: "https://www.nasa.gov/blogs/missions/2026/04/01/live-artemis-ii-launch-day-updates/")!
     private static let trackArtemisURL = URL(string: "https://www.nasa.gov/trackartemis")!
     private static let arowURL = URL(string: "https://www.nasa.gov/missions/artemis-ii/arow/")!
+    private static let trackArticleURL = URL(string: "https://www.nasa.gov/missions/artemis/artemis-2/track-nasas-artemis-ii-mission-in-real-time/")!
+    private static let jplHorizonsURL = URL(string: "https://ssd.jpl.nasa.gov/api/horizons.api")!
 
     init(userDefaults: UserDefaults = .standard) {
         self.userDefaults = userDefaults
@@ -51,20 +53,25 @@ struct MissionDataService {
     }
 
     func fetchLatestMissionData() async throws -> MissionFetchResult {
+        let cached = loadCachedMissionData()
+
         async let coverageHTML = fetchHTML(from: Self.coverageURL)
         async let blogHTML = fetchHTML(from: Self.flybyBlogURL)
         async let missionPageHTML = fetchHTML(from: Self.missionPageURL)
         async let launchUpdateHTML = fetchHTML(from: Self.launchUpdateURL)
+        async let trackArticleHTML = fetchHTML(from: Self.trackArticleURL)
         async let trackerMetadata = fetchTrackerMetadata()
 
         let coverageText = try Self.normalizedText(from: try await coverageHTML)
         let blogText = try Self.normalizedText(from: try await blogHTML)
-        let missionPageRawHTML = try await missionPageHTML
-        let launchText = try Self.normalizedText(from: try await launchUpdateHTML)
+        let missionPageRawHTML = (try? await missionPageHTML) ?? ""
+        let launchText = (try? Self.normalizedText(from: try await launchUpdateHTML)) ?? ""
+        let trackArticleRawHTML = (try? await trackArticleHTML) ?? ""
 
-        let crew = parseCrew(from: missionPageRawHTML)
-        let telemetry = try? await fetchTelemetry(from: missionPageRawHTML)
-        let tracker = try? await trackerMetadata
+        let parsedCrew = parseCrew(from: missionPageRawHTML)
+        let crew = parsedCrew.isEmpty ? (cached?.crew ?? []) : parsedCrew
+        let telemetry = (try? await fetchTelemetry(trackArticleHTML: trackArticleRawHTML, missionPageHTML: missionPageRawHTML)) ?? cached?.telemetry
+        let tracker = (try? await trackerMetadata) ?? cached?.trackerMetadata
         let timeline = try parseMissionTimeline(coverageText: coverageText, blogText: blogText, launchText: launchText)
 
         let config = MissionConfig(
@@ -82,7 +89,9 @@ struct MissionDataService {
                 Self.missionPageURL.absoluteString,
                 Self.launchUpdateURL.absoluteString,
                 Self.trackArtemisURL.absoluteString,
-                Self.arowURL.absoluteString
+                Self.arowURL.absoluteString,
+                Self.trackArticleURL.absoluteString,
+                Self.jplHorizonsURL.absoluteString
             ],
             trackerProductName: tracker?.productName,
             trackerProductVersion: tracker?.productVersion
@@ -146,16 +155,25 @@ struct MissionDataService {
         )
     }
 
-    private func fetchTelemetry(from missionPageHTML: String) async throws -> MissionTelemetry? {
-        let flightDayURLs = Self.latestFlightDayURLs(in: missionPageHTML)
-        guard !flightDayURLs.isEmpty else { return nil }
+    private func fetchTelemetry(trackArticleHTML: String, missionPageHTML: String) async throws -> MissionTelemetry? {
+        if let apiTelemetry = try? await fetchTelemetryFromAPI(trackArticleHTML: trackArticleHTML) {
+            return apiTelemetry
+        }
+
+        return try await fetchTelemetryFromMissionBlogs(missionPageHTML: missionPageHTML)
+    }
+
+    private func fetchTelemetryFromMissionBlogs(missionPageHTML: String) async throws -> MissionTelemetry? {
+        let discoveredFlightDays = Self.latestFlightDayURLs(in: missionPageHTML)
+        let fallbackURLs = [Self.flybyBlogURL, Self.launchUpdateURL]
+        let flightDayURLs = Array(NSOrderedSet(array: discoveredFlightDays + fallbackURLs)) as? [URL] ?? fallbackURLs
 
         var distanceFromEarthMiles: Int?
         var distanceFromMoonMiles: Int?
         var sourceURL: String?
         var sourceTitle: String?
 
-        for url in flightDayURLs.prefix(5) {
+        for url in flightDayURLs.prefix(6) {
             let html = try await fetchHTML(from: url)
             let text = try Self.normalizedText(from: html)
             let articleTitle = Self.firstMatch(in: html, pattern: #"<h1[^>]*>([^<]+)</h1>"#)
@@ -185,9 +203,123 @@ struct MissionDataService {
         return MissionTelemetry(
             distanceFromEarthMiles: distanceFromEarthMiles,
             distanceFromMoonMiles: distanceFromMoonMiles,
+            distanceFromEarthRateMilesPerSecond: nil,
+            distanceToMoonRateMilesPerSecond: nil,
+            velocityKilometersPerSecond: nil,
+            sampleTime: nil,
             sourceURL: sourceURL,
             sourceTitle: sourceTitle
         )
+    }
+
+    private func fetchTelemetryFromAPI(trackArticleHTML: String, now: Date = Date()) async throws -> MissionTelemetry? {
+        guard let ephemerisZipURL = Self.parseEphemerisDownloadURL(from: trackArticleHTML) else {
+            return nil
+        }
+
+        let ephemerisText = try await fetchEphemerisText(from: ephemerisZipURL)
+        let samples = try Self.parseOEMSamples(from: ephemerisText)
+        guard let orionSample = Self.interpolateOEMSample(samples, at: now) else {
+            return nil
+        }
+
+        let moonSample = try? await fetchMoonVector(at: now)
+        let earthDistanceMiles = Int((orionSample.position.length * Self.milesPerKilometer).rounded())
+        let earthDistanceRateMilesPerSecond =
+            Self.radialRate(position: orionSample.position, velocity: orionSample.velocity) * Self.milesPerKilometer
+        let moonDistanceMiles = moonSample.map {
+            Int(((orionSample.position - $0.position).length * Self.milesPerKilometer).rounded())
+        }
+        let moonDistanceRateMilesPerSecond = moonSample.map { moon in
+            let relativePosition = orionSample.position - moon.position
+            let relativeVelocity = orionSample.velocity - moon.velocity
+            return Self.radialRate(position: relativePosition, velocity: relativeVelocity) * Self.milesPerKilometer
+        }
+
+        return MissionTelemetry(
+            distanceFromEarthMiles: earthDistanceMiles,
+            distanceFromMoonMiles: moonDistanceMiles,
+            distanceFromEarthRateMilesPerSecond: earthDistanceRateMilesPerSecond,
+            distanceToMoonRateMilesPerSecond: moonDistanceRateMilesPerSecond,
+            velocityKilometersPerSecond: orionSample.velocity.length,
+            sampleTime: orionSample.date,
+            sourceURL: ephemerisZipURL.absoluteString,
+            sourceTitle: "NASA AROW ephemeris + JPL Horizons vectors"
+        )
+    }
+
+    private func fetchEphemerisText(from zipURL: URL) async throws -> String {
+        if let directText = try? await fetchDirectEphemerisText(from: zipURL) {
+            return directText
+        }
+
+        let request = URLRequest(url: zipURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
+        let (data, response) = try await URLSession.shared.data(for: request)
+
+        guard
+            let httpResponse = response as? HTTPURLResponse,
+            (200..<300).contains(httpResponse.statusCode)
+        else {
+            throw MissionDataError.invalidHTML
+        }
+
+        let tempDirectory = FileManager.default.temporaryDirectory
+        let zipFileURL = tempDirectory.appendingPathComponent(UUID().uuidString).appendingPathExtension("zip")
+        try data.write(to: zipFileURL, options: .atomic)
+        defer { try? FileManager.default.removeItem(at: zipFileURL) }
+
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")
+        process.arguments = ["-p", zipFileURL.path]
+
+        let outputPipe = Pipe()
+        let errorPipe = Pipe()
+        process.standardOutput = outputPipe
+        process.standardError = errorPipe
+
+        try process.run()
+        let outputData = outputPipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        guard
+            process.terminationStatus == 0,
+            let text = String(data: outputData, encoding: .utf8) ?? String(data: outputData, encoding: .ascii),
+            !text.isEmpty
+        else {
+            throw MissionDataError.invalidTimeline
+        }
+
+        return text
+    }
+
+    private func fetchDirectEphemerisText(from zipURL: URL) async throws -> String {
+        for candidateURL in Self.directEphemerisCandidateURLs(from: zipURL) {
+            let request = URLRequest(url: candidateURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let httpResponse = response as? HTTPURLResponse, (200..<300).contains(httpResponse.statusCode) else {
+                continue
+            }
+
+            if let text = String(data: data, encoding: .utf8), text.contains("CCSDS_OEM_VERS") {
+                return text
+            }
+        }
+
+        throw MissionDataError.invalidTimeline
+    }
+
+    private func fetchMoonVector(at date: Date) async throws -> OEMSample {
+        let request = URLRequest(url: try Self.makeHorizonsURL(for: date), cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
+        let (data, response) = try await URLSession.shared.data(for: request)
+
+        guard let httpResponse = response as? HTTPURLResponse, (200..<300).contains(httpResponse.statusCode) else {
+            throw MissionDataError.invalidTimeline
+        }
+
+        let payload = try JSONDecoder().decode(HorizonsResponse.self, from: data)
+        guard let sample = Self.parseHorizonsSample(from: payload.result) else {
+            throw MissionDataError.invalidTimeline
+        }
+        return sample
     }
 
     private func parseCrew(from missionPageHTML: String) -> [CrewMember] {
@@ -454,6 +586,34 @@ struct MissionDataService {
 }
 
 private extension MissionDataService {
+    struct OEMSample {
+        let date: Date
+        let position: Vector3
+        let velocity: Vector3
+    }
+
+    struct Vector3: Hashable {
+        let x: Double
+        let y: Double
+        let z: Double
+
+        var length: Double {
+            sqrt((x * x) + (y * y) + (z * z))
+        }
+
+        static func - (lhs: Vector3, rhs: Vector3) -> Vector3 {
+            Vector3(x: lhs.x - rhs.x, y: lhs.y - rhs.y, z: lhs.z - rhs.z)
+        }
+
+        static func + (lhs: Vector3, rhs: Vector3) -> Vector3 {
+            Vector3(x: lhs.x + rhs.x, y: lhs.y + rhs.y, z: lhs.z + rhs.z)
+        }
+
+        static func * (lhs: Vector3, rhs: Double) -> Vector3 {
+            Vector3(x: lhs.x * rhs, y: lhs.y * rhs, z: lhs.z * rhs)
+        }
+    }
+
     struct MissionTimeline {
         let launchDate: Date
         let splashdownDate: Date
@@ -461,6 +621,244 @@ private extension MissionDataService {
         let closestApproach: Date
         let lunarFlybyWindowEnd: Date
         let events: [MissionEvent]
+    }
+
+    struct HorizonsResponse: Decodable {
+        let result: String
+    }
+
+    static let milesPerKilometer = 0.621371
+    static let oemFractionalDateFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = "yyyy-MM-dd'T'HH:mm:ss.SSS"
+        return formatter
+    }()
+
+    static let oemWholeSecondDateFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = "yyyy-MM-dd'T'HH:mm:ss"
+        return formatter
+    }()
+
+    static let horizonsInputFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = "yyyy-MMM-dd HH:mm:ss"
+        return formatter
+    }()
+
+    static let horizonsFractionalInputFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = "yyyy-MMM-dd HH:mm:ss.SSSS"
+        return formatter
+    }()
+
+    static func makeHorizonsURL(for date: Date) throws -> URL {
+        let timeString = horizonsInputFormatter.string(from: date)
+        let encodedTime = "'\(timeString)'".addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
+        let queryItems = [
+            "format=json",
+            "COMMAND=%27301%27",
+            "OBJ_DATA=%27NO%27",
+            "MAKE_EPHEM=%27YES%27",
+            "EPHEM_TYPE=%27VECTORS%27",
+            "CENTER=%27500@399%27",
+            "REF_PLANE=%27FRAME%27",
+            "REF_SYSTEM=%27ICRF%27",
+            "OUT_UNITS=%27KM-S%27",
+            "VEC_TABLE=%273%27",
+            "VEC_CORR=%27NONE%27",
+            "TLIST=\(encodedTime)",
+            "TLIST_TYPE=%27CAL%27",
+            "TIME_TYPE=%27UT%27"
+        ]
+
+        guard var components = URLComponents(url: Self.jplHorizonsURL, resolvingAgainstBaseURL: false) else {
+            throw MissionDataError.invalidTimeline
+        }
+        components.percentEncodedQuery = queryItems.joined(separator: "&")
+
+        guard let url = components.url else {
+            throw MissionDataError.invalidTimeline
+        }
+        return url
+    }
+
+    static func parseEphemerisDownloadURL(from html: String) -> URL? {
+        let patterns = [
+            #"<a href="(https://www\.nasa\.gov/wp-content/uploads/[^"]+artemis-ii[^"]+\.zip[^"]*)""#,
+            #"<a href="(https://www\.nasa\.gov/wp-content/uploads/[^"]+\.zip[^"]*)"[^>]*>[^<]*\s*<br"#
+        ]
+
+        for pattern in patterns {
+            if let value = firstMatch(in: html, pattern: pattern),
+               let url = URL(string: value) {
+                return url
+            }
+        }
+
+        return nil
+    }
+
+    static func directEphemerisCandidateURLs(from zipURL: URL) -> [URL] {
+        let baseString = zipURL.absoluteString
+        let strippedQuery = baseString.components(separatedBy: "?").first ?? baseString
+        let lowerASC = strippedQuery.replacingOccurrences(of: ".zip", with: ".asc")
+
+        var candidates = [lowerASC]
+
+        if let filename = URL(string: strippedQuery)?.lastPathComponent {
+            let inferred = inferDirectASCFilename(fromZipFilename: filename)
+            if let folder = strippedQuery.split(separator: "/").dropLast().joined(separator: "/") as String?,
+               !inferred.isEmpty {
+                candidates.append("\(folder)/\(inferred)")
+            }
+        }
+
+        return candidates.compactMap(URL.init(string:))
+    }
+
+    static func inferDirectASCFilename(fromZipFilename filename: String) -> String {
+        let stem = filename.replacingOccurrences(of: ".zip", with: "")
+        let parts = stem.split(separator: "-").map(String.init)
+        guard parts.count >= 7 else { return "" }
+
+        let prefix = ["Artemis", "II", "OEM"]
+        let dateParts = Array(parts.dropFirst(3).prefix(3))
+        let tail = parts.dropFirst(6)
+
+        let formattedTail = tail.enumerated().map { index, token -> String in
+            let upper = token.uppercased()
+            if token == "pre" || token == "post" {
+                return token.capitalized
+            }
+            if token == "to" {
+                return "to"
+            }
+            if upper.hasPrefix("OTC") || upper == "EI" || upper == "LOI" || upper == "TLI" {
+                return upper
+            }
+            return token.capitalized
+        }
+
+        var filenameCore = (prefix + dateParts).joined(separator: "_")
+        if !formattedTail.isEmpty {
+            if formattedTail.count >= 2, formattedTail[0] == "Pre" || formattedTail[0] == "Post" {
+                filenameCore += "_\(formattedTail[0])-\(formattedTail[1])"
+                if formattedTail.count > 2 {
+                    filenameCore += "_" + formattedTail.dropFirst(2).joined(separator: "_")
+                }
+            } else {
+                filenameCore += "_" + formattedTail.joined(separator: "_")
+            }
+        }
+
+        return "\(filenameCore).asc"
+    }
+
+    static func parseOEMSamples(from text: String) throws -> [OEMSample] {
+        let samples = text
+            .split(separator: "\n")
+            .compactMap { line -> OEMSample? in
+                let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard trimmed.hasPrefix("2026-") else { return nil }
+
+                let parts = trimmed.split(whereSeparator: \.isWhitespace)
+                guard parts.count == 7 else { return nil }
+                guard
+                    let date = parseOEMDate(String(parts[0])),
+                    let x = Double(parts[1]),
+                    let y = Double(parts[2]),
+                    let z = Double(parts[3]),
+                    let vx = Double(parts[4]),
+                    let vy = Double(parts[5]),
+                    let vz = Double(parts[6])
+                else {
+                    return nil
+                }
+
+                return OEMSample(
+                    date: date,
+                    position: Vector3(x: x, y: y, z: z),
+                    velocity: Vector3(x: vx, y: vy, z: vz)
+                )
+            }
+
+        guard !samples.isEmpty else {
+            throw MissionDataError.invalidTimeline
+        }
+
+        return samples.sorted { $0.date < $1.date }
+    }
+
+    static func parseOEMDate(_ raw: String) -> Date? {
+        oemFractionalDateFormatter.date(from: raw) ?? oemWholeSecondDateFormatter.date(from: raw)
+    }
+
+    static func interpolateOEMSample(_ samples: [OEMSample], at date: Date) -> OEMSample? {
+        guard let first = samples.first, let last = samples.last else { return nil }
+        if date <= first.date { return first }
+        if date >= last.date { return last }
+
+        for index in 1..<samples.count {
+            let previous = samples[index - 1]
+            let next = samples[index]
+            guard date <= next.date else { continue }
+
+            let span = next.date.timeIntervalSince(previous.date)
+            guard span > 0 else { return previous }
+            let fraction = date.timeIntervalSince(previous.date) / span
+
+            return OEMSample(
+                date: date,
+                position: previous.position + ((next.position - previous.position) * fraction),
+                velocity: previous.velocity + ((next.velocity - previous.velocity) * fraction)
+            )
+        }
+
+        return last
+    }
+
+    static func parseHorizonsSample(from result: String) -> OEMSample? {
+        let cleaned = result.replacingOccurrences(of: "\r", with: "")
+        guard
+            let x = firstMatch(in: cleaned, pattern: #"X\s*=\s*([-\d.E+]+)"#).flatMap(Double.init),
+            let y = firstMatch(in: cleaned, pattern: #"Y\s*=\s*([-\d.E+]+)"#).flatMap(Double.init),
+            let z = firstMatch(in: cleaned, pattern: #"Z\s*=\s*([-\d.E+]+)"#).flatMap(Double.init),
+            let vx = firstMatch(in: cleaned, pattern: #"VX\s*=\s*([-\d.E+]+)"#).flatMap(Double.init),
+            let vy = firstMatch(in: cleaned, pattern: #"VY\s*=\s*([-\d.E+]+)"#).flatMap(Double.init),
+            let vz = firstMatch(in: cleaned, pattern: #"VZ\s*=\s*([-\d.E+]+)"#).flatMap(Double.init),
+            let dateString = firstMatch(in: cleaned, pattern: #"=\s*A\.D\.\s*([0-9A-Za-z\-: .]+?)\s*UTC"#),
+            let date = parseHorizonsDate(dateString)
+        else {
+            return nil
+        }
+
+        return OEMSample(
+            date: date,
+            position: Vector3(x: x, y: y, z: z),
+            velocity: Vector3(x: vx, y: vy, z: vz)
+        )
+    }
+
+    static func parseHorizonsDate(_ raw: String) -> Date? {
+        let sanitized = raw
+            .replacingOccurrences(of: "  ", with: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return horizonsFractionalInputFormatter.date(from: sanitized) ?? horizonsInputFormatter.date(from: sanitized)
+    }
+
+    static func radialRate(position: Vector3, velocity: Vector3) -> Double {
+        let distance = position.length
+        guard distance > 0 else { return 0 }
+        return ((position.x * velocity.x) + (position.y * velocity.y) + (position.z * velocity.z)) / distance
     }
 
     static func normalizedText(from html: String) throws -> String {

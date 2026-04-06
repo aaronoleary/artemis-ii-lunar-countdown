@@ -71,7 +71,10 @@ struct CountdownView: View {
                 .font(.headline)
                 .foregroundStyle(.white)
 
-            OrionTrackView(position: viewModel.orionTrackPosition)
+            OrionTrackView(
+                phase: viewModel.phase,
+                segmentProgress: viewModel.progressValue
+            )
                 .frame(height: 44)
 
             VStack(alignment: .leading, spacing: 8) {
@@ -266,69 +269,170 @@ struct CountdownView: View {
 }
 
 private struct OrionTrackView: View {
-    let position: Double
+    let phase: MissionPhase
+    let segmentProgress: Double
 
     var body: some View {
         GeometryReader { geometry in
             let earthX = geometry.size.width * 0.08
             let moonX = geometry.size.width * 0.92
             let trackY = geometry.size.height * 0.52
-            let clamped = min(max(position, 0.08), 0.92)
-            let orionX = geometry.size.width * clamped
+            let normalizedProgress = min(max(segmentProgress, 0), 1)
 
             ZStack {
-                Path { path in
-                    path.move(to: CGPoint(x: earthX, y: trackY))
-                    path.addLine(to: CGPoint(x: moonX, y: trackY))
-                }
-                .stroke(Color.white.opacity(0.14), style: StrokeStyle(lineWidth: 2, dash: [4, 6]))
-
-                Circle()
-                    .fill(
-                        RadialGradient(
-                            colors: [Color.blue.opacity(0.9), Color.blue.opacity(0.35), .clear],
-                            center: .center,
-                            startRadius: 1,
-                            endRadius: 18
-                        )
+                switch phase {
+                case .outboundToMoon:
+                    straightTrack(
+                        startX: earthX,
+                        endX: moonX,
+                        y: trackY,
+                        startLabel: "Earth",
+                        endLabel: "Moon",
+                        forward: true,
+                        progress: normalizedProgress
                     )
-                    .frame(width: 28, height: 28)
-                    .position(x: earthX, y: trackY)
 
-                Text("Earth")
-                    .font(.caption2)
-                    .foregroundStyle(Color.white.opacity(0.72))
-                    .position(x: earthX, y: trackY + 18)
-
-                Circle()
-                    .fill(
-                        RadialGradient(
-                            colors: [Color.white.opacity(0.95), Color.gray.opacity(0.55), .clear],
-                            center: .center,
-                            startRadius: 1,
-                            endRadius: 18
-                        )
+                case .lunarFlybyBeforeClosest, .lunarFlybyAfterClosest:
+                    flybyTrack(
+                        earthX: earthX,
+                        moonX: moonX,
+                        y: trackY,
+                        progress: normalizedProgress,
+                        afterClosest: phase == .lunarFlybyAfterClosest
                     )
-                    .frame(width: 28, height: 28)
-                    .position(x: moonX, y: trackY)
 
-                Text("Moon")
-                    .font(.caption2)
-                    .foregroundStyle(Color.white.opacity(0.72))
-                    .position(x: moonX, y: trackY + 18)
-
-                ZStack {
-                    Circle()
-                        .fill(Color.cyan.opacity(0.18))
-                        .frame(width: 24, height: 24)
-                    Image(systemName: "location.north.line.fill")
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(.white)
+                case .returnLeg, .reentry, .missionComplete:
+                    straightTrack(
+                        startX: earthX,
+                        endX: moonX,
+                        y: trackY,
+                        startLabel: "Moon",
+                        endLabel: "Earth",
+                        forward: false,
+                        progress: normalizedProgress
+                    )
                 }
-                .position(x: orionX, y: trackY - 2)
-                .shadow(color: Color.cyan.opacity(0.55), radius: 8)
             }
         }
+    }
+
+    @ViewBuilder
+    private func straightTrack(
+        startX: CGFloat,
+        endX: CGFloat,
+        y: CGFloat,
+        startLabel: String,
+        endLabel: String,
+        forward: Bool,
+        progress: Double
+    ) -> some View {
+        let travelProgress = CGFloat(forward ? progress : (1 - progress))
+        let orionX = startX + ((endX - startX) * travelProgress)
+
+        Path { path in
+            path.move(to: CGPoint(x: startX, y: y))
+            path.addLine(to: CGPoint(x: endX, y: y))
+        }
+        .stroke(Color.white.opacity(0.14), style: StrokeStyle(lineWidth: 2, dash: [4, 6]))
+
+        if startLabel == "Earth" {
+            earthBody(x: startX, y: y)
+            moonBody(x: endX, y: y)
+        } else {
+            moonBody(x: startX, y: y)
+            earthBody(x: endX, y: y)
+        }
+
+        bodyLabel(startLabel, x: startX, y: y + 18)
+        bodyLabel(endLabel, x: endX, y: y + 18)
+        orionMarker(x: orionX, y: y - 2)
+    }
+
+    @ViewBuilder
+    private func flybyTrack(
+        earthX: CGFloat,
+        moonX: CGFloat,
+        y: CGFloat,
+        progress: Double,
+        afterClosest: Bool
+    ) -> some View {
+        let orbitRadius: CGFloat = 18
+        let startAngle = Angle.degrees(afterClosest ? -110 : -200)
+        let endAngle = Angle.degrees(afterClosest ? 35 : -20)
+        let currentAngle = startAngle.radians + ((endAngle.radians - startAngle.radians) * progress)
+        let orionX = moonX + (cos(currentAngle) * orbitRadius)
+        let orionY = y + (sin(currentAngle) * orbitRadius)
+
+        Path { path in
+            path.move(to: CGPoint(x: earthX, y: y))
+            path.addLine(to: CGPoint(x: moonX - orbitRadius - 8, y: y))
+        }
+        .stroke(Color.white.opacity(0.10), style: StrokeStyle(lineWidth: 2, dash: [4, 6]))
+
+        Path { path in
+            path.addArc(
+                center: CGPoint(x: moonX, y: y),
+                radius: orbitRadius,
+                startAngle: startAngle,
+                endAngle: endAngle,
+                clockwise: false
+            )
+        }
+        .stroke(Color.cyan.opacity(0.24), style: StrokeStyle(lineWidth: 2, dash: [4, 4]))
+
+        earthBody(x: earthX, y: y)
+        moonBody(x: moonX, y: y)
+        bodyLabel("Earth", x: earthX, y: y + 18)
+        bodyLabel("Moon", x: moonX, y: y + 18)
+        orionMarker(x: orionX, y: orionY)
+    }
+
+    private func earthBody(x: CGFloat, y: CGFloat) -> some View {
+        Circle()
+            .fill(
+                RadialGradient(
+                    colors: [Color.blue.opacity(0.9), Color.blue.opacity(0.35), .clear],
+                    center: .center,
+                    startRadius: 1,
+                    endRadius: 18
+                )
+            )
+            .frame(width: 28, height: 28)
+            .position(x: x, y: y)
+    }
+
+    private func moonBody(x: CGFloat, y: CGFloat) -> some View {
+        Circle()
+            .fill(
+                RadialGradient(
+                    colors: [Color.white.opacity(0.95), Color.gray.opacity(0.55), .clear],
+                    center: .center,
+                    startRadius: 1,
+                    endRadius: 18
+                )
+            )
+            .frame(width: 28, height: 28)
+            .position(x: x, y: y)
+    }
+
+    private func bodyLabel(_ text: String, x: CGFloat, y: CGFloat) -> some View {
+        Text(text)
+            .font(.caption2)
+            .foregroundStyle(Color.white.opacity(0.72))
+            .position(x: x, y: y)
+    }
+
+    private func orionMarker(x: CGFloat, y: CGFloat) -> some View {
+        ZStack {
+            Circle()
+                .fill(Color.cyan.opacity(0.18))
+                .frame(width: 24, height: 24)
+            Image(systemName: "location.north.line.fill")
+                .font(.caption.weight(.bold))
+                .foregroundStyle(.white)
+        }
+        .position(x: x, y: y)
+        .shadow(color: Color.cyan.opacity(0.55), radius: 8)
     }
 }
 
